@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Food fight</title>
-<meta name="claude:search" content="A live multiplayer first-person shooter on a giant picnic blanket. Players pick a food character and squirt ketchup at each other; the last snack standing wins the round and three round wins take the match. Wacky powerups include a rubber chicken cannon, disco fever and place swapping. Bright cartoon 3D look with mouse and keyboard or touch controls. A round-based PvP arena FPS, free-for-all deathmatch browser game.">
+<meta name="claude:search" content="A live multiplayer room-code first-person shooter on a giant picnic blanket. Players pick a food character and squirt ketchup at each other; the last snack standing wins the round and three round wins take the match. Wacky powerups include a rubber chicken cannon, disco fever and place swapping. Bright cartoon 3D look with mouse and keyboard or touch controls. A round-based PvP arena FPS, free-for-all deathmatch browser game.">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Titan+One&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light;--red:#d81e2c;--deep:#8d0f1b;--mus:#ffc21a;--ink:#2b1210;--pap:#fff}
@@ -77,6 +77,10 @@ label{display:block;font-weight:800;margin:16px 0 6px}
 .row{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .row claude-share{margin-top:22px;--claude-color:#fff;--claude-background:var(--deep);--claude-height:44px;--claude-radius:12px}
 #net{font-weight:700;margin-top:14px}
+#code{flex:1 1 120px;font:400 22px/1 "Titan One",Figtree,sans-serif;text-transform:uppercase;padding:11px 14px;border:0;border-radius:12px;background:#fff;color:var(--ink);user-select:text;-webkit-user-select:text}
+#code:focus-visible{outline:4px solid var(--mus)}
+.row.t{gap:8px;align-items:stretch}.alt{min-height:46px;border-radius:12px;background:var(--deep);color:#fff;font-weight:800;padding:8px 16px}.alt:hover{background:#6f0a14}.alt:disabled{opacity:.6;cursor:default}
+#inroom b{font:400 30px/1.1 "Titan One",Figtree,sans-serif;color:var(--mus);flex:1;align-self:center;user-select:text;-webkit-user-select:text}
 </style></head><body>
 <canvas id="view"></canvas>
 <div id="hud" hidden>
@@ -100,6 +104,9 @@ label{display:block;font-weight:800;margin:16px 0 6px}
  <p id="mp">Last snack standing wins the round. First to three rounds wins the match.</p>
  <div id="setup"><label for="nick">Your name</label><input id="nick" maxlength="14" autocomplete="off" spellcheck="false">
  <label id="fl">Your snack</label><div id="foods" role="group" aria-labelledby="fl"></div></div>
+ <div id="online" hidden><label id="cl" for="code">Play online</label>
+ <div class="row t" id="noroom"><input id="code" maxlength="5" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="alt" id="join">Join room</button><button class="alt" id="create">Create a room</button></div>
+ <div class="row t" id="inroom" hidden><b id="roomcode"></b><button class="alt" id="copy">Copy invite link</button><button class="alt" id="quit">Leave room</button></div></div>
  <dl class="keys" id="keys"><dt>Move, jump</dt><dd>W A S D, Space</dd><dt>Aim and fire</dt><dd>Mouse, hold left button</dd><dt>Reload, sound</dt><dd>R, M</dd></dl>
  <p id="net" aria-live="polite">Connecting to other players…</p>
  <div class="row"><button class="go" id="go" disabled>Loading…</button><claude-share></claude-share></div>
@@ -241,6 +248,41 @@ const localNet=()=>{ // same-browser play when the page is opened outside claude
  return{kind:'local',me:()=>id,up:()=>true,send(s){for(const k in s)s[k]===null?delete st[k]:st[k]=s[k];if(ch)ch.postMessage({id,s:JSON.parse(JSON.stringify(st))})},peers(){for(const[k,p]of ps)if(performance.now()-p.t>4000)ps.delete(k);return[...ps.values()]}}};
 if(window.claude&&window.claude.use)window.claude.use('room').then(r=>{if(!r)return net=Object.assign(localNet(),{kind:'off'});net=roomNet(r);r.onConnection(()=>{},()=>{net=Object.assign(localNet(),{kind:'off'})})}).catch(()=>net=Object.assign(localNet(),{kind:'off'}));
 else net=localNet();
+
+/* Online rooms outside claude.ai. Pages connect straight to each other over
+ WebRTC; a PeerJS server only introduces them. One member also answers at the
+ room code's address ("the door") and tells newcomers who is inside. When that
+ member goes, another takes the door over. window.FOODFIGHT_PEER may hold
+ PeerJS options, to use your own server. */
+const PRE='foodfight-v1-',ABC='ABCDEFGHJKMNPQRSTVWXYZ',CAP=8,okCode=c=>/^[A-Z]{5}$/.test(c),okId=v=>typeof v==='string'&&/^[A-Za-z0-9-]{8,64}$/.test(v);
+const newCode=()=>Array.from({length:5},()=>pick([...ABC])).join('');
+let libP=null;const peerLib=()=>libP||(libP=new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';e.onload=()=>ok(window.Peer);e.onerror=()=>{libP=null;no(Error('Could not load the online play library. Check your connection.'))};document.head.append(e)}));
+const meshNet=(Peer,code,create)=>new Promise((ok,no)=>{
+ const opt=window.FOODFIGHT_PEER||{},me=new Peer(undefined,opt),links=new Map(),asked=new Map(),born=performance.now();let door=null,doorUp=false,trying=false,done=false,dead=false,st={},n=0,tried=0;
+ const now=()=>performance.now(),end=()=>{dead=true;clearInterval(beat);clearTimeout(late);if(door)door.destroy();me.destroy()},bad=m=>{if(done)return;done=true;end();no(Error(m))};
+ const late=setTimeout(()=>bad('The matchmaking server did not answer. Try again in a moment.'),15000);
+ const post=(c,m)=>{const d=c.dataChannel;if(c.open&&d&&d.bufferedAmount<65536)try{c.send(m)}catch(e){}};
+ const wire=c=>{const l={c,open:false,n:0,at:now(),k:0,s:{},v:null};links.set(c.peer,l);c.on('open',()=>{l.open=true;l.at=now();post(c,{n:++n,s:st})});
+  c.on('data',d=>{if(!d||typeof d!=='object')return;l.at=now();if('k'in d)l.k=d.k?now():0;if(d.s&&typeof d.s==='object'&&d.n>l.n){l.n=d.n;l.v=Object.freeze({peer:c.peer,presence:d.s,sameTab:false});l.fresh=now()}});
+  const gone=()=>{if(links.get(c.peer)===l)links.delete(c.peer)};c.on('close',gone);c.on('error',gone)};
+ const link=id=>{if(!okId(id)||id===me.id||links.has(id)||links.size>=CAP-1)return;tried++;wire(me.connect(id,{reliable:false,serialization:'json'}))};
+ const openDoor=()=>{if(trying||doorUp||dead)return;trying=true;const d=new Peer(PRE+code,opt);door=d;
+  d.on('open',()=>{doorUp=true;trying=false;ready()});
+  d.on('connection',c=>c.on('open',()=>{const t=now();for(const[k,v]of asked)if(t-v>15000||links.has(k))asked.delete(k);const from=c.metadata&&c.metadata.id;if(links.size+asked.size>=CAP-1)post(c,{full:1});else{post(c,{ids:[me.id,...links.keys(),...asked.keys()]});if(okId(from))asked.set(from,t)}setTimeout(()=>c.close(),3000)}));
+  d.on('disconnected',()=>{if(!dead&&doorUp&&!d.destroyed)setTimeout(()=>{if(!dead&&!d.destroyed&&d.disconnected)d.reconnect()},2000)});
+  d.on('error',e=>{if(doorUp&&e.type!=='unavailable-id')return;doorUp=trying=false;d.destroy();door=null;if(!done)bad(e.type==='unavailable-id'?'taken':'Could not reach the matchmaking server. Try again in a moment.')})};
+ const ready=()=>{if(done||dead)return;done=true;clearTimeout(late);ok({kind:'online',code,me:()=>me.id,up:()=>!me.disconnected,leave:end,
+  send(p){for(const k in p)p[k]===null?delete st[k]:st[k]=p[k];const m={n:++n,s:st};for(const l of links.values())post(l.c,m)},
+  peers(){const a=[{peer:me.id,presence:st,sameTab:true}];for(const l of links.values())if(l.open&&l.v&&(l.v.presence.in!==1||now()-l.fresh<5000))a.push(l.v);return a},
+  get others(){return[...links.values()].filter(l=>l.open).length},get stuck(){return tried>0&&now()-born>15000&&![...links.values()].some(l=>l.open)}})};
+ me.on('connection',c=>{if(links.size>=CAP-1&&!links.has(c.peer))return c.close();wire(c)});
+ me.on('open',()=>{if(done)return;if(create)return openDoor();const c=me.connect(PRE+code,{reliable:true,serialization:'json',metadata:{id:me.id}});c.on('data',d=>{if(done||!d)return;if(d.full)return bad('That room is full. Rooms hold '+CAP+' players.');if(Array.isArray(d.ids)){d.ids.slice(0,CAP).forEach(link);ready();c.close()}})});
+ me.on('disconnected',()=>{if(!dead)setTimeout(()=>{if(!dead&&!me.destroyed&&me.disconnected)me.reconnect()},2000)});
+ me.on('error',e=>{if(e.type==='peer-unavailable'){if(!done)bad('No open room has the code '+code+'.');return}if(!done)bad(e.type==='browser-incompatible'?'This browser does not support online play.':'Could not reach the matchmaking server. Try again in a moment.')});
+ const beat=setInterval(()=>{if(dead||!done)return;const t=now();for(const[k,l]of links)if(t-l.at>20000){l.c.close();links.delete(k)}for(const l of links.values())post(l.c,{k:doorUp?1:0});
+  if(!doorUp&&t-born>5000&&![...links.values()].some(l=>l.k&&t-l.k<8000)&&[me.id,...[...links].filter(([,l])=>l.open).map(([k])=>k)].sort()[0]===me.id)openDoor()},1500);
+ addEventListener('pagehide',end)});
+const online=!(window.claude&&window.claude.use);
 const myId=()=>net&&net.me()||'';
 const PH=['wait','count','fight','end','champ'];
 const cleanM=m=>{if(!m||typeof m!=='object'||!PH.includes(m.ph))return null;const id=v=>String(v).slice(0,40);const w={};if(m.w&&typeof m.w==='object')for(const k of Object.keys(m.w).slice(0,40))w[id(k)]=num(m.w[k],0,WINS);
@@ -368,13 +410,21 @@ const closePerk=auto=>{if(auto&&choices.length)choose(0);choices=[];$('perk').hi
 $('nick').value=nick.n;const demo=[];
 $('foods').innerHTML=FOODS.map(f=>`<button id="food-${f[0]}" aria-pressed="false">${f[1]}</button>`).join('');
 const saveMe=()=>{try{localStorage.setItem('foodfight-me',JSON.stringify(nick))}catch(e){}};
+const roomUI=(msg,busy)=>{const c=net&&net.code;$('noroom').hidden=!!c;$('inroom').hidden=!c;$('cl').textContent=c?'Room code':'Play online';$('roomcode').textContent=c||'';for(const i of['join','create','code'])$(i).disabled=!!busy;roomMsg=msg||'';if(!$('go').disabled&&online)$('go').textContent=c?'Join the fight':'Warm up alone'};
+let roomMsg='';
+const enter=async(code,create)=>{roomUI(create?'Creating a room…':'Joining '+code+'…',true);$('go').disabled=true;let err='';
+ try{const Peer=await peerLib();for(let i=0;;i++)try{net=await meshNet(Peer,code,create);break}catch(e){if(e.message==='taken'&&i<4)code=newCode();else throw e}try{history.replaceState(null,'','#'+net.code)}catch(e){}}catch(e){err=e.message}
+ M=null;phaseKey='';$('go').disabled=false;roomUI(err)};
+if(online){$('online').hidden=false;$('create').onclick=()=>enter(newCode(),true);$('join').onclick=()=>{const c=$('code').value.trim().toUpperCase();okCode(c)?enter(c,false):roomUI('Room codes are five letters.')};$('code').onkeydown=e=>{if(e.key==='Enter')$('join').click()};
+ $('quit').onclick=()=>{net.leave();net=localNet();M=null;phaseKey='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}roomUI()};
+ $('copy').onclick=async()=>{const b=$('copy');try{await navigator.clipboard.writeText(location.href.split('#')[0]+'#'+net.code);b.textContent='Copied'}catch(e){b.textContent='Copy failed, share the code'}setTimeout(()=>b.textContent='Copy invite link',2000)}}
 const setFood=f=>{nick.f=f;FOODS.forEach(k=>$('food-'+k[0]).setAttribute('aria-pressed',k[0]===f));saveMe()};
 FOODS.forEach(f=>$('food-'+f[0]).onclick=()=>setFood(f[0]));setFood(nick.f);
 $('nick').oninput=()=>{nick.n=$('nick').value.trim().slice(0,14)||'Snack';saveMe()};$('nick').onkeydown=e=>{if(e.key==='Enter'&&!$('go').disabled)$('go').click()};
-const netText=()=>{const t=!net?'Connecting to other players…':net.kind==='off'?'Live play is not available in this view, so this is practice only. Sign in and open the page from an invitation to fight people.':net.kind==='local'?'Open this page in a second window to fight on this computer.':PL.size?PL.size+(PL.size===1?' player is':' players are')+' in the arena now':'Nobody is in the arena yet. Go in and warm up while they arrive.';if($('net').textContent!==t)$('net').textContent=t};
-const pause=()=>{if(!inGame||paused)return;paused=true;for(const k in keys)keys[k]=false;stick.x=stick.y=0;$('mt').textContent='Still in the fight';$('mp').textContent='The round carries on without you, and rivals can still hit you.';$('setup').hidden=true;$('keys').hidden=isTouch;$('go').textContent='Get back in';$('menu').hidden=false;$('touch').hidden=true;$('perk').hidden=true;if(document.pointerLockElement)document.exitPointerLock()};
+const netText=()=>{const t=!net?'Connecting to other players…':net.kind==='off'?'Live play is not available in this view, so this is practice only. Sign in and open the page from an invitation to fight people.':roomMsg?roomMsg:net.kind==='local'?'Create a room and send friends the link, or join with their code. Up to 8 players.':net.stuck?'Found the room but could not connect to the players in it. A strict network or VPN may be blocking direct connections.':net.kind==='online'&&!PL.size?(net.others?net.others+(net.others===1?' other player is':' other players are')+' in the room, not in the arena yet.':'Nobody else is here yet. Send them the invite link.'):PL.size?PL.size+(PL.size===1?' player is':' players are')+' in the arena now':'Nobody is in the arena yet. Go in and warm up while they arrive.';if($('net').textContent!==t)$('net').textContent=t};
+const pause=()=>{if(!inGame||paused)return;paused=true;for(const k in keys)keys[k]=false;stick.x=stick.y=0;$('mt').textContent='Still in the fight';$('mp').textContent='The round carries on without you, and rivals can still hit you.';$('setup').hidden=$('online').hidden=true;$('keys').hidden=isTouch;$('go').textContent='Get back in';$('menu').hidden=false;$('touch').hidden=true;$('perk').hidden=true;if(document.pointerLockElement)document.exitPointerLock()};
 const leave=()=>{if(!inGame)return;inGame=false;paused=false;hosting=false;M=null;phaseKey='';P.rid=-1;closePerk();for(const k in keys)keys[k]=false;if(net)net.send({in:0,m:null});if(document.pointerLockElement)document.exitPointerLock();for(const i of items.values())scene.remove(i.g);items.clear();dummies.forEach(d=>d.g.visible=false);
- $('hud').hidden=$('touch').hidden=true;$('mt').textContent='You left the arena';$('mp').textContent='Switching tabs drops you out so nobody waits on an empty chair. Jump back in for the next round.';$('setup').hidden=false;$('keys').hidden=isTouch;$('go').textContent='Rejoin';$('menu').hidden=false};
+ $('hud').hidden=$('touch').hidden=true;$('mt').textContent='You left the arena';$('mp').textContent='Switching tabs drops you out so nobody waits on an empty chair. Jump back in for the next round.';$('setup').hidden=false;$('online').hidden=!online;$('keys').hidden=isTouch;$('go').textContent='Rejoin';$('menu').hidden=false};
 const lock=()=>{if(isTouch)return;try{const p=$('view').requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(e){}};
 $('go').onclick=()=>{audio();$('go').blur();$('menu').hidden=true;$('hud').hidden=false;$('touch').hidden=!isTouch;if(paused){paused=false;if(choices.length)$('perk').hidden=false}else{inGame=true;joinT=time;perkReset();respawn();P.rid=-1;banner('Warm-up','Pop the practice donuts while rivals arrive',4)}lock()};
 
@@ -387,7 +437,7 @@ addEventListener('mousemove',e=>{if(!live()||isTouch||Math.abs(e.movementX)>400|
 const nextSpec=()=>{const l=[...PL.values()].filter(o=>o.vis).map(o=>o.peer);if(l.length)spec=l[(l.indexOf(spec)+1)%l.length]};
 $('view').addEventListener('mousedown',e=>{if(isTouch||!live())return;if(!locked)lock();if(e.button===0){if(P.al)keys.fire=true;else nextSpec()}});
 addEventListener('mouseup',()=>{if(!isTouch)keys.fire=false});addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('keydown',e=>{if(e.target===$('nick'))return;if(e.code==='KeyM'&&!e.repeat){mute=!mute;if(out)out.gain.value=mute?0:.35;if(live())banner(mute?'Sound off':'Sound on','',.8)}
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='KeyM'&&!e.repeat){mute=!mute;if(out)out.gain.value=mute?0:.35;if(live())banner(mute?'Sound off':'Sound on','',.8)}
  if(!live())return;if(/^(Space|Arrow)/.test(e.code))e.preventDefault();keys[e.code]=true;if(e.repeat)return;if(e.code==='Space')jump();if(e.code==='KeyR')reload();if(e.code==='KeyP'||e.code==='Escape')pause();const m=/^(?:Digit|Numpad)([123])$/.exec(e.code);if(m)choose(m[1]-1)});
 addEventListener('keyup',e=>keys[e.code]=false);addEventListener('blur',()=>{for(const k in keys)keys[k]=false});document.addEventListener('visibilitychange',()=>document.hidden&&leave());addEventListener('pagehide',leave);
 const canMove=()=>P.al&&ph()!=='count';
@@ -445,7 +495,7 @@ const fx=dt=>{for(let i=0;i<PN;i++){const p=parts[i];if(p.l>0){p.l-=dt;p.vy-=18*
 const cache={},set=(id,v)=>{if(cache[id]!==v){cache[id]=v;$(id).textContent=v}};
 
 let powSig='',sbT=0,lastTick=9;
-const hud=dt=>{const p=ph(),al=[...PL.values()].filter(o=>o.vis).length+(P.al?1:0);set('rnd',p==='wait'?'Warm-up':'Round '+M.r);set('left',p==='wait'?(PL.size?'Get ready':'Waiting for a rival'):p==='fight'?al+' standing':p==='count'?'Get ready':p==='champ'?'Match over':'Round over');
+const hud=dt=>{const p=ph(),al=[...PL.values()].filter(o=>o.vis).length+(P.al?1:0);set('rnd',p==='wait'?'Warm-up':'Round '+M.r);set('left',p==='wait'?(PL.size?'Get ready':net&&net.code?'Room '+net.code:'Waiting for a rival'):p==='fight'?al+' standing':p==='count'?'Get ready':p==='champ'?'Match over':'Round over');
  $('mid').hidden=!(p==='count'||p==='fight');if(p==='count'||p==='fight'){const t=Math.max(0,Math.ceil(M.t));set('clock',p==='count'?String(Math.max(1,t)):M.t<0?'Food is going off':(t/60|0)+':'+String(t%60).padStart(2,'0'));if(p==='count'&&t!==lastTick&&t>0&&t<4)tone(523,523,.12,'square',.2);lastTick=t}
  set('hptxt','Health '+Math.max(0,Math.ceil(P.hp))+' of '+P.max);$('hpbar').style.width=clamp(P.hp/P.max*100,0,100)+'%';const inf=on('hose')||on('chicken');set('ammo',eff.disco?'Dancing':inf?'Endless':relT>0?'…':String(P.ammo));set('ammotxt',on('chicken')?'Chickens':on('hose')?'Condiments':relT>0?'Reloading':'Ketchup');
  if((sbT-=dt)<=0){sbT=.25;const w=M?M.w:{},me=myId(),r=[{n:nick.n+' (you)',w:w[me]||0,x:!P.al},...[...PL.values()].map(o=>({n:o.n,w:w[o.peer]||0,x:!o.vis}))].sort((a,b)=>b.w-a.w).slice(0,8);$('sb').replaceChildren(...r.flatMap(q=>{const a=document.createElement('span'),b=document.createElement('b');a.textContent=q.n;if(q.x&&p!=='wait')a.className='x';b.textContent=q.w;return[a,b]}));$('feed').style.top=$('tr').offsetTop+$('tr').offsetHeight+(isTouch?70:12)+'px'}
@@ -459,7 +509,7 @@ const view=dt=>{shake=Math.max(0,shake-dt*1.4);kick=Math.max(0,kick-dt*9);gun.vi
 const attract=()=>{gun.visible=false;const a=time*.1,w=innerWidth>760;cam.position.set(Math.sin(a*.8)*2,3,11);cam.lookAt(w?-4.2:0,w?2.6:-1.5,-3);const s=w?[[-1.2,1.4],[1.4,3.2],[3.6,.6],[-3,-1.5],[1.6,-1.8]]:[[-2,1],[0,3],[2,1],[-1.3,-2],[1.3,-2]];demo.forEach((d,i)=>{const me=FOODS[i][0]===nick.f;d.g.visible=true;d.g.position.set(s[i][0],me?Math.abs(Math.sin(time*5))*.9:Math.abs(Math.sin(time*2.4+i))*.15,s[i][1]);d.g.rotation.y=Math.atan2(cam.position.x-s[i][0],cam.position.z-s[i][1])+Math.sin(time*2+i)*.15;d.g.scale.setScalar(me?1.45:1.2)})};
 const frame=t=>{requestAnimationFrame(frame);const real=clamp((t-last)/1000,0,1),dt=Math.min(real,.05);last=t;if(!inGame){time+=dt;syncPeers(dt);for(const o of PL.values())o.g.visible=false;attract();fx(dt)}else{demo.forEach(d=>d.g.visible=false);step(dt,real);if(inGame){fx(dt);hud(dt);view(dt)}}if(!$('menu').hidden)netText();ren.render(scene,cam)};
 const begin=()=>{addCover();FOODS.forEach((f,i)=>{const d=avatar(f[0],HATS[i]);scene.add(d.g);demo.push(d)});for(let i=0;i<4;i++){const d=avatar('donut',0xffffff);d.gn.visible=false;d.g.visible=false;scene.add(d.g);dummies.push({...d,dummy:true,i,vis:false,t:i*.4,hp:30,x:0,y:0,z:0,sc:1,punch:0})}
- $('keys').hidden=isTouch;$('go').disabled=false;$('go').textContent='Join the fight';requestAnimationFrame(frame)};
+ $('keys').hidden=isTouch;$('go').disabled=false;$('go').textContent='Join the fight';if(online){roomUI();const h=location.hash.slice(1).toUpperCase();if(okCode(h)){$('code').value=h;enter(h,false)}}requestAnimationFrame(frame)};
 window.food={P,PL,pow,POW,keys,grab,get s(){return{M,hosting,kos,paused,inGame,me:myId(),eff,items:items.size,choices:choices.length,shots:shots.length,dummies}}};
 Promise.race([document.fonts.load('40px "Titan One"').catch(()=>{}),new Promise(r=>setTimeout(r,2500))]).then(begin);
 };
