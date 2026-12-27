@@ -1,0 +1,22 @@
+{
+  "name": "ninja-standoff",
+  "productName": "Ninja standoff",
+  "version": "0.1.0",
+  "description": "Round-based PvP ninja shooter",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "prepare-app": "node prepare.js",
+    "start": "node prepare.js && electron .",
+    "build": "node build.js win32",
+    "build:linux": "node build.js linux"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@fontsource/reggae-one": "5.3.2",
+    "@fontsource/zen-kaku-gothic-new": "5.3.2",
+    "electron": "45.8.2",
+    "peerjs": "1.5.4",
+    "three": "0.160.0"
+  }
+}
