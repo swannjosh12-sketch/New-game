@@ -34,3 +34,5 @@ No accounts are needed. Players' browsers connect directly to each other over We
 In the repository, go to **Settings > Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`. The whole game is `index.html`; there is no build step.
 
 To use your own PeerJS server, set `window.NINJA_PEER` to its [connection options](https://peerjs.com/docs/#peer-options) before the game script runs.
+
+thank you
