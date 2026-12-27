@@ -29,6 +29,26 @@ Guarding deflects bullets from the front back at the shooter until your guard ru
 
 No accounts are needed. Players' browsers connect directly to each other over WebRTC, so people in a room can see each other's IP address. The free public [PeerJS](https://peerjs.com) server introduces them. Some strict networks and VPNs block direct connections.
 
+## Desktop app
+
+The `desktop` folder wraps the same `index.html` in [Electron](https://www.electronjs.org), with the 3D library, fonts and online play library bundled in. It needs [Node.js](https://nodejs.org) 22.12 or later.
+
+```bash
+cd desktop && npm install
+```
+
+```bash
+npm start
+```
+
+That runs the game in a window. To make the Windows version, which lands in `desktop/dist`:
+
+```bash
+npm run build
+```
+
+F11 or Alt+Enter switches fullscreen. The build is not code-signed, so Windows may warn about an unknown publisher the first time it opens.
+
 ## Host it on GitHub Pages
 
 In the repository, go to **Settings > Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`. The whole game is `index.html`; there is no build step.

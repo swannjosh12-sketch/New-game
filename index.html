@@ -84,6 +84,10 @@ label{display:block;font-weight:900;margin:16px 0 6px}
 #br span{display:block}.keys{grid-template-columns:auto 1fr auto 1fr;font-size:14px;gap:5px 10px}@media(max-width:600px){.keys{grid-template-columns:auto 1fr}}label{margin-top:12px}.go{margin-top:14px}#net{margin-top:12px}.panel{padding:clamp(18px,3vw,30px);width:min(520px,100%)}.panel h1{font-size:clamp(34px,5vw,48px)}
 #br{width:min(190px,40vw)}#br .bar{height:8px}#br .bar.d i{background:#8fd0ff}
 #fire{color:#fff;bottom:134px}#stick{bottom:134px}#swap{right:26px;bottom:232px;width:62px;height:62px;font-size:13px}#dash{right:194px;bottom:122px;width:62px;height:62px;font-size:13px}#alt{right:112px;bottom:204px;width:66px;height:66px;font-size:13px}#jump{bottom:128px}
+#opts{margin-top:14px}#opts summary{font-weight:900;cursor:pointer;padding:6px 0;width:max-content}#opts summary:focus-visible,.opts :focus-visible{outline:3px solid var(--mus);outline-offset:3px;border-radius:6px}
+.opts{display:grid;grid-template-columns:auto 1fr 52px;gap:10px 14px;align-items:center;padding:8px 0 4px}.opts label{margin:0;font-weight:700}.opts output{text-align:right;font-weight:700}
+.opts input[type=range]{width:100%;accent-color:var(--mus);height:24px}.opts input[type=checkbox]{width:22px;height:22px;accent-color:var(--mus);justify-self:start}
+.opts select{font:700 16px "Zen Kaku Gothic New",sans-serif;padding:8px 10px;border:0;border-radius:10px;background:var(--deep);color:#fff}#exits{margin-top:10px}
 </style></head><body>
 <canvas id="view"></canvas>
 <div id="hud" hidden>
@@ -113,7 +117,14 @@ label{display:block;font-weight:900;margin:16px 0 6px}
  
  <p id="net" aria-live="polite">Connecting to other players…</p>
  <div class="row"><button class="go" id="go" disabled>Loading…</button><claude-share></claude-share></div>
- <dl class="keys" id="keys"><dt>Move, dash</dt><dd>W A S D, Shift</dd><dt>Jump</dt><dd>Space, twice for a double jump</dd><dt>Attack</dt><dd>Left mouse button</dd><dt>Aim or guard</dt><dd>Right button. The katana deflects bullets</dd><dt>Swap weapon</dt><dd>Q, scroll, or 1 and 2</dd><dt>Reload, sound</dt><dd>R, M</dd></dl>
+ <details id="opts"><summary>Settings</summary><div class="opts">
+ <label for="o-sens">Mouse speed</label><input type="range" id="o-sens" min="20" max="300" step="5"><output id="v-sens"></output>
+ <label for="o-vol">Volume</label><input type="range" id="o-vol" min="0" max="100" step="5"><output id="v-vol"></output>
+ <label for="o-fov">Field of view</label><input type="range" id="o-fov" min="60" max="105" step="1"><output id="v-fov"></output>
+ <label for="o-gfx">Graphics</label><select id="o-gfx"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select><span></span>
+ <label for="o-full" class="desk" hidden>Fullscreen</label><input type="checkbox" id="o-full" class="desk" hidden><span class="desk" hidden></span></div></details>
+ <div class="row t" id="exits"><button class="alt" id="leave" hidden>Leave match</button><button class="alt desk" id="exit" hidden>Quit game</button></div>
+ <dl class="keys" id="keys"><dt>Move, dash</dt><dd>W A S D, Shift</dd><dt>Jump</dt><dd>Space, twice for a double jump</dd><dt>Attack</dt><dd>Left mouse button</dd><dt>Aim or guard</dt><dd>Right button. The katana deflects bullets</dd><dt>Swap weapon</dt><dd>Q, scroll, or 1 and 2</dd><dt>Reload, sound</dt><dd>R, M</dd><dt>Pause</dt><dd>Esc or P</dd></dl>
 </div></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script>
@@ -123,14 +134,18 @@ const rnd=(a=1,b)=>b===undefined?Math.random()*a:a+Math.random()*(b-a), pick=a=>
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), TAU=Math.PI*2;
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let isTouch=matchMedia('(pointer:coarse)').matches;
+// window.ninjaDesktop exists only in the desktop app (see desktop/preload.js)
+const desk=window.ninjaDesktop||null;
+const opt={sens:100,vol:70,fov:78,gfx:'high'},optR={sens:[20,300],vol:[0,100],fov:[60,105]};
+try{const o=JSON.parse(localStorage.getItem('ninja-options')||'{}');for(const k in optR)if(Number.isFinite(o[k]))opt[k]=clamp(o[k],...optR[k]);if(['high','medium','low'].includes(o.gfx))opt.gfx=o.gfx}catch(e){}
 const fail=m=>{$('mp').textContent=m;$('go').hidden=true;$('keys').hidden=$('setup').hidden=true};
 const boot=()=>{
 if(!T)return fail('The 3D library could not load. Check your connection and reload the page.');
 let ren;
-try{ren=new T.WebGLRenderer({canvas:$('view'),antialias:true})}catch(e){return fail('This game needs WebGL, and this browser has it switched off.')}
+try{ren=new T.WebGLRenderer({canvas:$('view'),antialias:true,powerPreference:'high-performance'})}catch(e){return fail('This game needs WebGL, and this browser has it switched off.')}
 
 /* ---------- Scene ---------- */
-ren.setPixelRatio(Math.min(devicePixelRatio,isTouch?1.5:2));ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;
+ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;
 const scene=new T.Scene();scene.fog=new T.Fog(0xffffff,30,150);
 const cam=new T.PerspectiveCamera(78,1,.05,500);cam.rotation.order='YXZ';scene.add(cam);
 const hemi=new T.HemisphereLight(0xffffff,0x888888,2);scene.add(hemi);
@@ -138,8 +153,11 @@ const sun=new T.DirectionalLight(0xffffff,2.5);sun.castShadow=true;sun.shadow.ma
 Object.assign(sun.shadow.camera,{left:-40,right:40,top:40,bottom:-40,near:1,far:140});scene.add(sun);
 const lamp=(c,d)=>{const l=new T.PointLight(c,0,d,1.3);l.position.y=7;scene.add(l);return l};
 const discoL=[0xff3fa0,0x35d0ff].map(c=>lamp(c,60)),mapL=[lamp(0xffffff,40),lamp(0xffffff,40)];
+// Low also turns shadows off, which is the biggest saving on weak graphics chips
+const quality=()=>{const g=opt.gfx,n=g==='high'?2048:1024;ren.setPixelRatio(g==='high'?Math.min(devicePixelRatio,isTouch?1.5:2):g==='medium'?1:.7);sun.castShadow=g!=='low';if(sun.shadow.mapSize.x!==n){sun.shadow.mapSize.set(n,n);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}};
+quality();
 let baseFov=78;
-const resize=()=>{const w=innerWidth,h=innerHeight;ren.setSize(w,h,false);cam.aspect=w/h;baseFov=w<h?90:78;cam.fov=baseFov;cam.updateProjectionMatrix()};
+const resize=()=>{const w=innerWidth,h=innerHeight;ren.setSize(w,h,false);cam.aspect=w/h;baseFov=opt.fov+(w<h?12:0);cam.fov=baseFov;cam.updateProjectionMatrix()};
 addEventListener('resize',resize);resize();
 const mats={},Mt=(c,o)=>{const k=c+JSON.stringify(o||0);return mats[k]||(mats[k]=new T.MeshStandardMaterial({color:c,roughness:.75,...o}))};
 const glow=c=>mats['g'+c]||(mats['g'+c]=new T.MeshBasicMaterial({color:c}));
@@ -304,7 +322,8 @@ const POW={
 const CURSE={dance:'Dance! You cannot attack',puff:'You are a very large target',sand:'You are stuck in slow motion'};
 /* ---------- Audio ---------- */
 let AC,out,mute=false,noiseB;
-const audio=()=>{if(!AC)try{AC=new(window.AudioContext||window.webkitAudioContext)();out=AC.createGain();out.gain.value=mute?0:.35;const c=AC.createDynamicsCompressor();out.connect(c);c.connect(AC.destination);noiseB=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=noiseB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){AC=null}if(AC&&AC.state==='suspended')AC.resume().catch(()=>{})};
+const loud=()=>mute?0:opt.vol/200;
+const audio=()=>{if(!AC)try{AC=new(window.AudioContext||window.webkitAudioContext)();out=AC.createGain();out.gain.value=loud();const c=AC.createDynamicsCompressor();out.connect(c);c.connect(AC.destination);noiseB=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=noiseB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){AC=null}if(AC&&AC.state==='suspended')AC.resume().catch(()=>{})};
 const tone=(f,f2,d,type='sine',v=.4,w=0)=>{if(!AC||mute)return;const t=AC.currentTime+w,o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(out);o.start(t);o.stop(t+d)};
 const hiss=(d,f,v=.4,w=0)=>{if(!AC||mute)return;const t=AC.currentTime+w,s=AC.createBufferSource(),b=AC.createBiquadFilter(),g=AC.createGain();s.buffer=noiseB;b.type='bandpass';b.frequency.setValueAtTime(f,t);b.frequency.exponentialRampToValueAtTime(f*.3,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(b);b.connect(g);g.connect(out);s.start(t,rnd(.5));s.stop(t+d)};
 const S={shot(){hiss(.09,1500,.45);tone(420,130,.09,'square',.1)},splat(){hiss(.12,700,.4)},boom(){hiss(.5,500,1.2);tone(130,32,.45,'sine',.9)},squawk(){tone(700,1250,.08,'sawtooth',.22);tone(1200,480,.2,'sawtooth',.22,.08)},pop(){tone(300,950,.07,'square',.25);hiss(.06,3000,.4)},
@@ -542,18 +561,24 @@ let roomMsg='';
 const enter=async(code,create)=>{roomUI(create?'Creating a room…':'Joining '+code+'…',true);$('go').disabled=true;let err='';
  try{const Peer=await peerLib();for(let i=0;;i++)try{net=await meshNet(Peer,code,create);break}catch(e){if(e.message==='taken'&&i<4)code=newCode();else throw e}try{history.replaceState(null,'','#'+net.code)}catch(e){}}catch(e){err=e.message}
  M=null;phaseKey='';$('go').disabled=false;roomUI(err)};
+const copyT=desk?'Copy room code':'Copy invite link';$('copy').textContent=copyT;
 if(online){$('online').hidden=false;$('create').onclick=()=>enter(newCode(),true);$('join').onclick=()=>{const c=$('code').value.trim().toUpperCase();okCode(c)?enter(c,false):roomUI('Room codes are five letters.')};$('code').onkeydown=e=>{if(e.key==='Enter')$('join').click()};
  $('quit').onclick=()=>{net.leave();net=localNet();M=null;phaseKey='';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}roomUI()};
- $('copy').onclick=async()=>{const b=$('copy');try{await navigator.clipboard.writeText(location.href.split('#')[0]+'#'+net.code);b.textContent='Copied'}catch(e){b.textContent='Copy failed, share the code'}setTimeout(()=>b.textContent='Copy invite link',2000)}}
+ $('copy').onclick=async()=>{const b=$('copy');try{await navigator.clipboard.writeText(desk?net.code:location.href.split('#')[0]+'#'+net.code);b.textContent='Copied'}catch(e){b.textContent='Copy failed, share the code'}setTimeout(()=>b.textContent=copyT,2000)}}
 const setNinja=f=>{nick.f=f;NINJA.forEach(k=>$('ninja-'+k.k).setAttribute('aria-pressed',k.k===f));dress();saveMe()};
 NINJA.forEach(f=>$('ninja-'+f.k).onclick=()=>setNinja(f.k));setNinja(nick.f);
 $('nick').oninput=()=>{nick.n=$('nick').value.trim().slice(0,14)||'Ninja';saveMe()};$('nick').onkeydown=e=>{if(e.key==='Enter'&&!$('go').disabled)$('go').click()};
-const netText=()=>{const t=!net?'Connecting to other players…':net.kind==='off'?'Live play is not available in this view, so this is practice only. Sign in and open the page from an invitation to fight people.':roomMsg?roomMsg:net.kind==='local'?'Create a room and send friends the link, or join with their code. Up to 8 players.':net.stuck?'Found the room but could not connect to the players in it. A strict network or VPN may be blocking direct connections.':net.kind==='online'&&!PL.size?(net.others?net.others+(net.others===1?' other player is':' other players are')+' in the room, not in the arena yet.':'Nobody else is here yet. Send them the invite link.'):PL.size?PL.size+(PL.size===1?' player is':' players are')+' in the arena now':'Nobody is in the arena yet. Go in and warm up while they arrive.';if($('net').textContent!==t)$('net').textContent=t};
-const pause=()=>{if(!inGame||paused)return;paused=true;for(const k in keys)keys[k]=false;stick.x=stick.y=0;$('mt').textContent='Still in the fight';$('mp').textContent='The round carries on without you, and rivals can still hit you.';$('setup').hidden=$('online').hidden=true;$('keys').hidden=isTouch;$('go').textContent='Get back in';$('menu').hidden=false;$('touch').hidden=true;$('perk').hidden=true;if(document.pointerLockElement)document.exitPointerLock()};
-const leave=()=>{if(!inGame)return;inGame=false;paused=false;hosting=false;M=null;phaseKey='';P.rid=-1;closePerk();for(const k in keys)keys[k]=false;if(net)net.send({in:0,m:null});if(document.pointerLockElement)document.exitPointerLock();for(const i of items.values())scene.remove(i.g);items.clear();for(const b of bodies)scene.remove(b.g);bodies=[];orbit.forEach(b=>b.visible=false);dummies.forEach(d=>d.g.visible=false);
- $('hud').hidden=$('touch').hidden=true;$('mt').textContent='You left the arena';$('mp').textContent='Switching tabs drops you out so nobody waits on an empty chair. Jump back in for the next round.';$('setup').hidden=false;$('online').hidden=!online;$('keys').hidden=isTouch;$('go').textContent='Rejoin';$('menu').hidden=false};
+const netText=()=>{const t=!net?'Connecting to other players…':net.kind==='off'?'Live play is not available in this view, so this is practice only. Sign in and open the page from an invitation to fight people.':roomMsg?roomMsg:net.kind==='local'?desk?'Create a room and send friends the code, or join with theirs. Up to 8 players.':'Create a room and send friends the link, or join with their code. Up to 8 players.':net.stuck?'Found the room but could not connect to the players in it. A strict network or VPN may be blocking direct connections.':net.kind==='online'&&!PL.size?(net.others?net.others+(net.others===1?' other player is':' other players are')+' in the room, not in the arena yet.':'Nobody else is here yet. Send them the '+(desk?'room code.':'invite link.')):PL.size?PL.size+(PL.size===1?' player is':' players are')+' in the arena now':'Nobody is in the arena yet. Go in and warm up while they arrive.';if($('net').textContent!==t)$('net').textContent=t};
+const pause=()=>{if(!inGame||paused)return;paused=true;for(const k in keys)keys[k]=false;stick.x=stick.y=0;$('mt').textContent='Still in the fight';$('mp').textContent='The round carries on without you, and rivals can still hit you.';$('setup').hidden=$('online').hidden=true;$('keys').hidden=isTouch;$('go').textContent='Get back in';$('leave').hidden=false;$('menu').hidden=false;$('touch').hidden=true;$('perk').hidden=true;if(document.pointerLockElement)document.exitPointerLock()};
+const leave=chose=>{if(!inGame)return;$('leave').hidden=true;inGame=false;paused=false;hosting=false;M=null;phaseKey='';P.rid=-1;closePerk();for(const k in keys)keys[k]=false;if(net)net.send({in:0,m:null});if(document.pointerLockElement)document.exitPointerLock();for(const i of items.values())scene.remove(i.g);items.clear();for(const b of bodies)scene.remove(b.g);bodies=[];orbit.forEach(b=>b.visible=false);dummies.forEach(d=>d.g.visible=false);
+ $('hud').hidden=$('touch').hidden=true;$('mt').textContent='You left the arena';$('mp').textContent=chose===true?'Your rivals carry on. Jump back in for the next round.':(desk?'Minimizing the game':'Switching tabs')+' drops you out so nobody waits on an empty chair. Jump back in for the next round.';$('setup').hidden=false;$('online').hidden=!online;$('keys').hidden=isTouch;$('go').textContent='Rejoin';$('menu').hidden=false};
+const optUI=()=>{for(const k in optR){$('o-'+k).value=opt[k];$('v-'+k).textContent=opt[k]+(k==='fov'?'°':'%')}$('o-gfx').value=opt.gfx};
+const optSet=(k,v)=>{opt[k]=v;optUI();try{localStorage.setItem('ninja-options',JSON.stringify(opt))}catch(e){}if(k==='vol'&&out)out.gain.value=loud();if(k==='gfx')quality();if(k==='gfx'||k==='fov')resize()};
+for(const k in optR)$('o-'+k).oninput=e=>optSet(k,+e.target.value);$('o-gfx').onchange=e=>optSet('gfx',e.target.value);optUI();
+$('leave').onclick=()=>leave(true);
+if(desk){document.querySelectorAll('.desk').forEach(e=>e.hidden=false);$('exit').onclick=()=>desk.quit();$('o-full').onchange=e=>desk.setFullscreen(e.target.checked);desk.onFullscreen(v=>$('o-full').checked=v)}
 const lock=()=>{if(isTouch)return;try{const p=$('view').requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(e){}};
-$('go').onclick=()=>{audio();$('go').blur();$('menu').hidden=true;$('hud').hidden=false;$('touch').hidden=!isTouch;if(paused){paused=false;if(choices.length)$('perk').hidden=false}else{inGame=true;joinT=time;P.sl=P.sl||0;perkReset();respawn();P.rid=-1;banner(map.n,'Warm up on the straw dummies while rivals arrive',4)}lock()};
+$('go').onclick=()=>{audio();$('go').blur();$('leave').hidden=true;$('menu').hidden=true;$('hud').hidden=false;$('touch').hidden=!isTouch;if(paused){paused=false;if(choices.length)$('perk').hidden=false}else{inGame=true;joinT=time;P.sl=P.sl||0;perkReset();respawn();P.rid=-1;banner(map.n,'Warm up on the straw dummies while rivals arrive',4)}lock()};
 
 
 /* ---------- Input ---------- */
@@ -561,11 +586,11 @@ let locked=false;
 document.addEventListener('pointerlockchange',()=>{const l=document.pointerLockElement===$('view');if(locked&&!l)pause();locked=l});
 const look=(dx,dy,s)=>{P.yaw-=dx*s;P.pitch=clamp(P.pitch-dy*s,-1.5,1.5)};
 const live=()=>inGame&&!paused;
-addEventListener('mousemove',e=>{if(!live()||isTouch||Math.abs(e.movementX)>400||Math.abs(e.movementY)>400)return;look(e.movementX,e.movementY,.0021*(1-.45*(P.ads||0)))});
+addEventListener('mousemove',e=>{if(!live()||isTouch||Math.abs(e.movementX)>400||Math.abs(e.movementY)>400)return;look(e.movementX,e.movementY,2.1e-5*opt.sens*(1-.45*(P.ads||0)))});
 const nextSpec=()=>{const l=[...PL.values()].filter(o=>o.vis).map(o=>o.peer);if(l.length)spec=l[(l.indexOf(spec)+1)%l.length]};
 $('view').addEventListener('mousedown',e=>{if(isTouch||!live())return;if(!locked)lock();if(e.button===2)keys.alt=true;if(e.button===0){if(P.al){keys.fire=true;tapT=time}else nextSpec()}});addEventListener('wheel',()=>{if(live()&&time-wheelT>.18){wheelT=time;swapW()}},{passive:true});let wheelT=0;
 addEventListener('mouseup',e=>{if(!isTouch)keys[e.button===2?'alt':'fire']=false});addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='KeyM'&&!e.repeat){mute=!mute;if(out)out.gain.value=mute?0:.35;if(live())banner(mute?'Sound off':'Sound on','',.8)}
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='KeyM'&&!e.repeat){mute=!mute;if(out)out.gain.value=loud();if(live())banner(mute?'Sound off':'Sound on','',.8)}
  if(!live())return;if(/^(Space|Arrow)/.test(e.code))e.preventDefault();keys[e.code]=true;if(e.repeat)return;if(e.code==='Space')jump();if(e.code==='KeyR')reload();if(e.code==='KeyP'||e.code==='Escape')pause();const m=/^(?:Digit|Numpad)([123])$/.exec(e.code);if(m){if(choices.length)choose(m[1]-1);else if(m[1]<3)swapW(m[1]-1)}if(e.code==='KeyQ')swapW();if(e.code.startsWith('Shift'))dash()});
 addEventListener('keyup',e=>keys[e.code]=false);addEventListener('blur',()=>{for(const k in keys)keys[k]=false});document.addEventListener('visibilitychange',()=>document.hidden&&leave());addEventListener('pagehide',leave);
 const canMove=()=>P.al&&ph()!=='count';
@@ -574,7 +599,7 @@ const jump=()=>{if(!canMove())return;const mn=on('cloud');if(P.ground||P.jumps<(
 let ts=null,tl=null;const stick={x:0,y:0},knob=$('stick').firstElementChild;
 addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;isTouch=true;if(!live())return;$('touch').hidden=false;const id=e.target.id;if(id==='stop')return pause();if(id==='jump')return jump();if(id==='swap'){swapW();$('alt').textContent=P.w?'Guard':'Aim';return}if(id==='dash')return dash();if(id==='alt'){keys.alt=e.pointerId;return}if(e.target.closest('#cards'))return;
  if(id==='fire'){keys.fire=e.pointerId;tapT=time;tl={id:e.pointerId,x:e.clientX,y:e.clientY}}else if(e.clientX<innerWidth*.45){ts={id:e.pointerId,x:e.clientX,y:e.clientY};$('stick').style.left=e.clientX-60+'px';$('stick').style.bottom=innerHeight-e.clientY-60+'px'}else tl={id:e.pointerId,x:e.clientX,y:e.clientY}});
-addEventListener('pointermove',e=>{if(e.pointerType!=='touch')return;if(ts&&e.pointerId===ts.id){let x=(e.clientX-ts.x)/48,y=(e.clientY-ts.y)/48,l=Math.max(1,Math.hypot(x,y));stick.x=x/l;stick.y=y/l;knob.style.transform=`translate(${stick.x*36}px,${stick.y*36}px)`}else if(tl&&e.pointerId===tl.id&&live()){look(e.clientX-tl.x,e.clientY-tl.y,.0062);tl.x=e.clientX;tl.y=e.clientY}});
+addEventListener('pointermove',e=>{if(e.pointerType!=='touch')return;if(ts&&e.pointerId===ts.id){let x=(e.clientX-ts.x)/48,y=(e.clientY-ts.y)/48,l=Math.max(1,Math.hypot(x,y));stick.x=x/l;stick.y=y/l;knob.style.transform=`translate(${stick.x*36}px,${stick.y*36}px)`}else if(tl&&e.pointerId===tl.id&&live()){look(e.clientX-tl.x,e.clientY-tl.y,6.2e-5*opt.sens);tl.x=e.clientX;tl.y=e.clientY}});
 const tend=e=>{if(ts&&e.pointerId===ts.id){ts=null;stick.x=stick.y=0;knob.style.transform=''}if(tl&&e.pointerId===tl.id)tl=null;if(keys.fire===e.pointerId)keys.fire=false;if(keys.alt===e.pointerId)keys.alt=false};
 addEventListener('pointerup',tend);addEventListener('pointercancel',tend);
 
