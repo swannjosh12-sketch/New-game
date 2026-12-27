@@ -1,6 +1,23 @@
 # New-game
 
-**Food fight** is a round-based PvP first-person shooter for the browser. Pick a snack, squirt ketchup at your friends, and grab wacky powerups. The last snack standing wins the round; the first to three round wins takes the match.
+**Ninja standoff** is a round-based PvP first-person shooter for the browser. Fight with a machine pistol and a katana. The last ninja standing wins the round; the first to three round wins takes the match.
+
+Each round picks one of five maps at random: Temple courtyard, Bamboo grove, Snow shrine, Neon rooftops or Paper dojo.
+
+## Controls
+
+| Action | Keys |
+| --- | --- |
+| Move | W A S D |
+| Jump, double jump | Space, Space again in the air |
+| Dash | Shift |
+| Shoot or slash | Left mouse button |
+| Aim, or guard with the katana | Right mouse button |
+| Swap weapon | Q, scroll, or 1 and 2 |
+| Reload | R |
+| Sound, pause | M, P |
+
+Guarding deflects bullets from the front back at the shooter until your guard runs out. Phones get touch controls.
 
 ## Play online
 
@@ -14,4 +31,4 @@ No accounts are needed. Players' browsers connect directly to each other over We
 
 In the repository, go to **Settings > Pages**, choose **Deploy from a branch**, then select `main` and `/ (root)`. The whole game is `index.html`; there is no build step.
 
-To use your own PeerJS server, set `window.FOODFIGHT_PEER` to its [connection options](https://peerjs.com/docs/#peer-options) before the game script runs.
+To use your own PeerJS server, set `window.NINJA_PEER` to its [connection options](https://peerjs.com/docs/#peer-options) before the game script runs.
