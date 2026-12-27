@@ -17,6 +17,8 @@ Each round picks one of five maps at random: Temple courtyard, Bamboo grove, Sno
 | Reload | R |
 | Sound, pause | M, P |
 
+The pistol barely kicks while you stand still. Running or jumping makes it climb and sway in a fixed pattern and widens the spread; the crosshair shows how much. Aiming halves both.
+
 Guarding deflects bullets from the front back at the shooter until your guard runs out. Phones get touch controls.
 
 ## Play online
